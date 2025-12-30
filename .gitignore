@@ -1,0 +1,12 @@
+# Node
+node_modules/
+.env
+*.log
+
+# Frontend builds
+bookspace-frontend/dist/
+bookspace-frontend/build/
+
+# Backend builds
+bookspace-backend/dist/
+bookspace-backend/build/
