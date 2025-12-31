@@ -51,7 +51,6 @@ const Home = () => {
         params.append("genre", selectedGenre);
       }
 
-      // Sorting (handled client-side for simplicity)
       if (params.toString()) url += `?${params.toString()}`;
 
       const res = await axios.get(url);
@@ -165,37 +164,62 @@ const Home = () => {
         </div>
       </div>
 
-      {/* Book Grid */}
-      {loading ? (
-        <p style={{ textAlign: "center", color: "#94a3b8", fontSize: "18px" }}>
-          Loading books...
-        </p>
-      ) : books.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "80px", color: "#94a3b8" }}>
-          <p style={{ fontSize: "24px", marginBottom: "20px" }}>
-            {searchQuery || selectedGenre !== "All Genres"
-              ? "No books match your filters"
-              : "No books in the library yet"}
-          </p>
-          <p>Ask an admin to upload some!</p>
-        </div>
-      ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-            gap: "30px",
-            maxWidth: "1200px",
-            margin: "0 auto",
-          }}
-        >
-          {books.map((book) => (
-            <BookList key={book._id} book={book} />
-          ))}
-        </div>
-      )}
+      {/* Book Grid with Skeleton Loading */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+          gap: "30px",
+          maxWidth: "1200px",
+          margin: "0 auto",
+        }}
+      >
+        {loading
+          ? // Skeleton cards while loading
+            [...Array(8)].map((_, i) => (
+              <div
+                key={`skeleton-${i}`}
+                style={{
+                  backgroundColor: "#1e293b",
+                  borderRadius: "12px",
+                  height: "380px",
+                  boxShadow: "0 6px 16px rgba(0, 0, 0, 0.4)",
+                  animation: "pulse 1.8s ease-in-out infinite",
+                }}
+              />
+            ))
+          : books.length === 0
+          ? // Empty state (centered across grid)
+            <div
+              style={{
+                gridColumn: "1 / -1",
+                textAlign: "center",
+                padding: "80px 20px",
+                color: "#94a3b8",
+              }}
+            >
+              <p style={{ fontSize: "24px", marginBottom: "20px" }}>
+                {searchQuery || selectedGenre !== "All Genres"
+                  ? "No books match your filters"
+                  : "No books in the library yet"}
+              </p>
+              <p>Ask an admin to upload some!</p>
+            </div>
+          : // Real books
+            books.map((book) => <BookList key={book._id} book={book} />)}
+      </div>
     </div>
   );
 };
+
+// Add pulse animation globally (in index.css or App.css)
+const style = document.createElement("style");
+style.textContent = `
+  @keyframes pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+`;
+document.head.appendChild(style);
 
 export default Home;

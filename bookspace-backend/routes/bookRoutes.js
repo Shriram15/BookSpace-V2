@@ -3,6 +3,7 @@ import multer from "multer";
 import Book from "../models/bookModel.js";
 import {auth} from "../middleware/auth.js";
 import {adminOnly} from "../middleware/adminOnly.js";
+import mongoose from "mongoose";
 
 
 const router = express.Router();
@@ -126,21 +127,25 @@ router.get("/", async (req, res) => {
 });
 
 /* ---------- GET SINGLE BOOK ---------- */
+/* ---------- GET SINGLE BOOK ---------- */
 router.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
+    // Validate ID format first
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ error: "Invalid book ID" });
+      return res.status(400).json({ error: "Invalid book ID format" });
     }
 
     const book = await Book.findById(id);
+
     if (!book) {
       return res.status(404).json({ error: "Book not found" });
     }
+
     res.json(book);
   } catch (err) {
-    console.error(err);
+    console.error("Error fetching single book:", err); // Log for debugging
     res.status(500).json({ error: "Internal server error" });
   }
 });

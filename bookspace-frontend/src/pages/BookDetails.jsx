@@ -1,14 +1,24 @@
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import axios from "axios";
+import { Document, Page, pdfjs } from "react-pdf";
+import pdfWorker from "pdfjs-dist/build/pdf.worker.entry";
 
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
+
+
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
+
+
+// Fixed worker URL - stable and reliable
 const BookDetails = () => {
   const { id } = useParams();
   const [book, setBook] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [message, setMessage] = useState("");
+  const [numPages, setNumPages] = useState(null);
+  const [pageNumber, setPageNumber] = useState(1);
+  const [pdfError, setPdfError] = useState("");
 
   useEffect(() => {
     const fetchBook = async () => {
@@ -27,37 +37,14 @@ const BookDetails = () => {
     fetchBook();
   }, [id]);
 
-  const addToShelf = async (status) => {
-    const token = localStorage.getItem("token");
-    if (!token) {
-      alert("Please log in to add books to your shelf");
-      return;
-    }
+  const onDocumentLoadSuccess = ({ numPages }) => {
+    setNumPages(numPages);
+    setPdfError("");
+  };
 
-    setAdding(true);
-    setMessage("");
-
-    try {
-      await axios.post(
-        `http://localhost:5000/api/shelves/${book._id}`,
-        { status },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      const statusText = status === "to-read" ? "To-Read" : "Done";
-      setMessage(`✅ Added to ${statusText} shelf!`);
-
-      setTimeout(() => setMessage(""), 3000);
-    } catch (err) {
-      if (err.response?.status === 400) {
-        setMessage("⚠️ Already in your shelf");
-      } else {
-        setMessage("❌ Failed to add to shelf");
-      }
-      setTimeout(() => setMessage(""), 4000);
-    } finally {
-      setAdding(false);
-    }
+  const onDocumentLoadError = (err) => {
+    console.error("PDF load error:", err);
+    setPdfError("Unable to display PDF in reader. Use download button.");
   };
 
   const renderStars = (rating) => {
@@ -77,13 +64,13 @@ const BookDetails = () => {
           <span key={`empty-${i}`} style={{ color: "#475569", fontSize: "22px" }}>☆</span>
         ))}
         <span style={{ marginLeft: "10px", color: "#e5e7eb", fontSize: "16px" }}>
-          {rating.toFixed(1)} ({book.ratingsCount || 0} ratings)
+          {rating.toFixed(1)} ({book?.ratingsCount || 0} ratings)
         </span>
       </div>
     );
   };
 
-  // Genre tag color mapping (same as BookList)
+  // Genre tag color mapping
   const genreColors = {
     Fiction: "#3b82f6",
     Fantasy: "#8b5cf6",
@@ -105,7 +92,14 @@ const BookDetails = () => {
 
   if (loading) {
     return (
-      <div style={{ textAlign: "center", padding: "120px", color: "#94a3b8", fontSize: "18px" }}>
+      <div style={{
+        minHeight: "80vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: "#94a3b8",
+        fontSize: "20px",
+      }}>
         Loading book details...
       </div>
     );
@@ -113,19 +107,44 @@ const BookDetails = () => {
 
   if (error || !book) {
     return (
-      <div style={{ textAlign: "center", padding: "120px" }}>
-        <h2 style={{ color: "#f87171", marginBottom: "20px" }}>
-          {error || "Book not found"}
+      <div style={{
+        minHeight: "80vh",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "40px 20px",
+        textAlign: "center",
+      }}>
+        <h2 style={{ fontSize: "42px", color: "#f87171", marginBottom: "24px" }}>
+          Oops! Book Not Found
         </h2>
-        <Link to="/" style={{ color: "#2563eb", fontSize: "18px" }}>
+        <p style={{ fontSize: "20px", color: "#94a3b8", marginBottom: "40px" }}>
+          This book may have been removed from the library.
+        </p>
+        <Link
+          to="/"
+          style={{
+            padding: "16px 36px",
+            backgroundColor: "#2563eb",
+            color: "#f8fafc",
+            borderRadius: "16px",
+            fontSize: "18px",
+            fontWeight: "600",
+            textDecoration: "none",
+          }}
+        >
           ← Back to Home
         </Link>
       </div>
     );
   }
 
+  // PDF URL
+  const pdfUrl = `http://localhost:5000${book.pdfUrl}`;
+
   return (
-    <div style={{ padding: "40px 20px", maxWidth: "1200px", margin: "0 auto" }}>
+    <div style={{ padding: "40px 20px", maxWidth: "1400px", margin: "0 auto" }}>
       <Link
         to="/"
         style={{
@@ -139,16 +158,8 @@ const BookDetails = () => {
         ← Back to Home
       </Link>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 2fr",
-          gap: "60px",
-          marginTop: "20px",
-          alignItems: "start",
-        }}
-      >
-        {/* Large Cover */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 3fr", gap: "60px", marginTop: "20px" }}>
+        {/* Left: Cover + Info */}
         <div>
           {book.coverImage ? (
             <img
@@ -156,18 +167,18 @@ const BookDetails = () => {
               alt={book.title}
               style={{
                 width: "100%",
-                maxWidth: "420px",
+                maxWidth: "400px",
                 borderRadius: "20px",
                 boxShadow: "0 25px 50px rgba(0, 0, 0, 0.7)",
-                display: "block",
+                marginBottom: "40px",
               }}
             />
           ) : (
             <div
               style={{
                 width: "100%",
-                maxWidth: "420px",
-                height: "620px",
+                maxWidth: "400px",
+                height: "600px",
                 backgroundColor: "#1e293b",
                 borderRadius: "20px",
                 display: "flex",
@@ -175,148 +186,154 @@ const BookDetails = () => {
                 justifyContent: "center",
                 color: "#64748b",
                 fontSize: "26px",
-                textAlign: "center",
-                padding: "20px",
+                marginBottom: "40px",
               }}
             >
               No cover available
             </div>
           )}
-        </div>
 
-        {/* Book Info */}
-        <div>
-          <h1
-            style={{
-              fontSize: "48px",
-              margin: "0 0 16px",
-              color: "#f8fafc",
-              lineHeight: "1.2",
-            }}
-          >
+          <h1 style={{ fontSize: "42px", color: "#f8fafc", margin: "0 0 16px" }}>
             {book.title}
           </h1>
 
-          <p
-            style={{
-              fontSize: "26px",
-              color: "#94a3b8",
-              marginBottom: "24px",
-            }}
-          >
+          <p style={{ fontSize: "24px", color: "#94a3b8", marginBottom: "20px" }}>
             by {book.author}
           </p>
 
-          {/* Genre Tag */}
           {book.genre && (
             <div
               style={{
                 display: "inline-block",
-                padding: "12px 28px",
+                padding: "10px 24px",
                 backgroundColor: tagColor + "33",
                 color: tagColor,
                 border: `2px solid ${tagColor}`,
                 borderRadius: "999px",
                 fontSize: "18px",
                 fontWeight: "600",
-                marginBottom: "40px",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+                marginBottom: "30px",
               }}
             >
               {book.genre}
             </div>
           )}
 
-          <div style={{ marginBottom: "40px" }}>
+          <div style={{ marginBottom: "30px" }}>
             {renderStars(book.averageRating)}
           </div>
 
           {book.description ? (
-            <p
-              style={{
-                fontSize: "18px",
-                lineHeight: "1.8",
-                color: "#e5e7eb",
-                marginBottom: "50px",
-              }}
-            >
+            <p style={{ fontSize: "18px", lineHeight: "1.8", color: "#e5e7eb" }}>
               {book.description}
             </p>
           ) : (
-            <p style={{ color: "#64748b", fontStyle: "italic", marginBottom: "50px" }}>
+            <p style={{ color: "#64748b", fontStyle: "italic" }}>
               No description available.
             </p>
           )}
+        </div>
 
-          {/* Add to Shelf Buttons */}
-          <div style={{ display: "flex", gap: "20px", flexWrap: "wrap" }}>
-            <button
-              onClick={() => addToShelf("to-read")}
-              disabled={adding}
-              style={{
-                padding: "16px 32px",
-                backgroundColor: "#2563eb",
-                color: "#f8fafc",
-                border: "none",
-                borderRadius: "16px",
-                fontSize: "18px",
-                fontWeight: "600",
-                cursor: adding ? "not-allowed" : "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "12px",
-                boxShadow: "0 8px 20px rgba(37, 99, 235, 0.4)",
-                transition: "all 0.3s ease",
-                opacity: adding ? 0.7 : 1,
-              }}
-              onMouseEnter={(e) => !adding && (e.currentTarget.style.backgroundColor = "#1d4ed8")}
-              onMouseLeave={(e) => !adding && (e.currentTarget.style.backgroundColor = "#2563eb")}
-            >
-              📖 Add to To-Read
-            </button>
+        {/* Right: PDF Reader */}
+        <div style={{
+          backgroundColor: "#0f172a",
+          borderRadius: "20px",
+          padding: "30px",
+          boxShadow: "0 20px 40px rgba(0,0,0,0.6)",
+          maxHeight: "90vh",
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+        }}>
+          <h2 style={{ color: "#f8fafc", marginBottom: "20px", textAlign: "center" }}>
+            Reading: {book.title}
+          </h2>
 
-            <button
-              onClick={() => addToShelf("done")}
-              disabled={adding}
-              style={{
-                padding: "16px 32px",
-                backgroundColor: "#16a34a",
-                color: "#f8fafc",
-                border: "none",
-                borderRadius: "16px",
-                fontSize: "18px",
-                fontWeight: "600",
-                cursor: adding ? "not-allowed" : "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "12px",
-                boxShadow: "0 8px 20px rgba(22, 163, 74, 0.4)",
-                transition: "all 0.3s ease",
-                opacity: adding ? 0.7 : 1,
-              }}
-              onMouseEnter={(e) => !adding && (e.currentTarget.style.backgroundColor = "#15803d")}
-              onMouseLeave={(e) => !adding && (e.currentTarget.style.backgroundColor = "#16a34a")}
+          <div style={{ flex: 1, overflow: "auto", backgroundColor: "#1e293b", borderRadius: "12px" }}>
+            <Document
+              file={pdfUrl}
+              onLoadSuccess={onDocumentLoadSuccess}
+              onLoadError={onDocumentLoadError}
+              loading={
+                <div style={{ padding: "60px", textAlign: "center", color: "#94a3b8", fontSize: "18px" }}>
+                  Loading PDF...
+                </div>
+              }
             >
-              ✅ Mark as Done
-            </button>
+              <Page
+                pageNumber={pageNumber}
+                width={Math.min(window.innerWidth - 500, 800)}
+                renderTextLayer={false}
+                renderAnnotationLayer={false}
+              />
+            </Document>
           </div>
 
-          {/* Success/Error Message */}
-          {message && (
-            <div
-              style={{
-                marginTop: "30px",
-                padding: "16px 24px",
-                backgroundColor: message.includes("✅") ? "#166534" : "#7f1d1d",
-                color: message.includes("✅") ? "#86efac" : "#fca5a5",
-                borderRadius: "12px",
-                textAlign: "center",
-                fontSize: "17px",
-                fontWeight: "500",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-              }}
-            >
-              {message}
+          {/* Page Navigation */}
+          {numPages && (
+            <div style={{
+              marginTop: "20px",
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              gap: "20px",
+              color: "#e5e7eb",
+              fontSize: "16px",
+            }}>
+              <button
+                onClick={() => setPageNumber(Math.max(1, pageNumber - 1))}
+                disabled={pageNumber <= 1}
+                style={{
+                  padding: "10px 20px",
+                  backgroundColor: pageNumber <= 1 ? "#334155" : "#2563eb",
+                  color: "#f8fafc",
+                  border: "none",
+                  borderRadius: "12px",
+                  cursor: pageNumber <= 1 ? "not-allowed" : "pointer",
+                }}
+              >
+                Previous
+              </button>
+
+              <span>Page {pageNumber} of {numPages}</span>
+
+              <button
+                onClick={() => setPageNumber(Math.min(numPages, pageNumber + 1))}
+                disabled={pageNumber >= numPages}
+                style={{
+                  padding: "10px 20px",
+                  backgroundColor: pageNumber >= numPages ? "#334155" : "#2563eb",
+                  color: "#f8fafc",
+                  border: "none",
+                  borderRadius: "12px",
+                  cursor: pageNumber >= numPages ? "not-allowed" : "pointer",
+                }}
+              >
+                Next
+              </button>
+            </div>
+          )}
+
+          {/* Fallback Message + Download */}
+          {pdfError && (
+            <div style={{ textAlign: "center", padding: "40px", color: "#f87171" }}>
+              <p style={{ fontSize: "18px", marginBottom: "20px" }}>{pdfError}</p>
+              <a
+                href={pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  padding: "14px 32px",
+                  backgroundColor: "#2563eb",
+                  color: "#f8fafc",
+                  borderRadius: "12px",
+                  textDecoration: "none",
+                  fontWeight: "600",
+                  fontSize: "16px",
+                }}
+              >
+                Download PDF
+              </a>
             </div>
           )}
         </div>

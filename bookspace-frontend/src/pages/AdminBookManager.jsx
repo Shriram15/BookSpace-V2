@@ -9,10 +9,10 @@ const AdminBookManager = () => {
   const fetchBooks = async () => {
     try {
       const token = localStorage.getItem("token");
-      const res = await axios.get("http://localhost:5000/api/books", {
+      const { data } = await axios.get("http://localhost:5000/api/books", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      setBooks(res.data.books || res.data); // handle both formats
+      setBooks(data.books || data);
     } catch (err) {
       console.error(err);
       alert("Failed to load books");
@@ -22,21 +22,25 @@ const AdminBookManager = () => {
   };
 
   const handleDelete = async (bookId, title) => {
-    if (!window.confirm(`Delete "${title}" permanently? This cannot be undone.`)) {
+    if (!window.confirm(`Permanently delete "${title}"? This cannot be undone.`)) return;
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      alert("No login token found");
       return;
     }
 
     try {
-      const token = localStorage.getItem("token");
-      await axios.delete(`http://localhost:5000/api/books/${bookId}`, {
+      const res = await axios.delete(`http://localhost:5000/api/books/${bookId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      // Remove from UI instantly
-      setBooks(books.filter((b) => b._id !== bookId));
-      alert("Book deleted successfully");
+      setBooks(books.filter(b => b._id !== bookId));
+      alert("Book deleted successfully!");
     } catch (err) {
-      alert("Failed to delete book");
+      const msg = err.response?.data?.error || err.message || "Unknown error";
+      alert(`Delete failed: ${msg}`);
+      console.error("Delete error:", err.response || err);
     }
   };
 
