@@ -10,7 +10,8 @@ import DoneReading from "./pages/DoneReading";
 import AllComments from "./pages/AllComments";
 import AdminRoute from "./components/AdminRoute";
 import ProtectedRoute from "./components/ProtectedRoute";
-import AdminBookManager from "./pages/AdminBookManager"; // ← ADD THIS LINE
+import AdminBookManager from "./pages/AdminBookManager";
+import Recommendations from "./pages/Recommendations";
 
 function App() {
   return (
@@ -44,7 +45,17 @@ function App() {
           }
         />
 
-        {/* Admin Only Route */}
+        {/* Recommendations - Protected */}
+        <Route
+          path="/recommendations"
+          element={
+            <ProtectedRoute>
+              <Recommendations />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Admin Only Routes */}
         <Route
           path="/admin/upload"
           element={

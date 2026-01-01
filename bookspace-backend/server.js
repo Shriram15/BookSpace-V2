@@ -23,18 +23,12 @@ app.use(cors());
 app.use(express.json());
 
 // Serve uploaded files with CORS headers for PDF.js in-app reader
-app.use(
-  "/uploads",
-  (req, res, next) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", "inline");
-    next();
-  },
-  express.static(path.join(__dirname, "uploads"))
-);
-
+app.use("/uploads", (req, res, next) => {
+  res.setHeader("Access-Control-Allow-Origin", "*"); // Or restrict to "http://localhost:3000" for production
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  // Do NOT set Content-Type here — let Express auto-detect based on file extension
+  next();
+}, express.static(path.join(__dirname, "uploads")));
 
 // Health check route
 app.get("/", (req, res) => {
@@ -65,7 +59,6 @@ const startServer = async () => {
   app.use("/api/shelves", shelfRoutes);
 
   // 404 handler
-    // 404 handler - safer alternative to avoid path-to-regexp bug
   app.use((req, res, next) => {
     res.status(404).json({ error: "Route not found" });
   });

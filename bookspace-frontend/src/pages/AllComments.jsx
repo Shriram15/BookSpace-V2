@@ -1,25 +1,71 @@
-import { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
+import { Link } from "react-router-dom";
 
-function AllComments() {
+const AllComments = () => {
   const [comments, setComments] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    axios.get("http://localhost:5000/api/comments").then((res) => {
-      setComments(res.data);
-    });
+    const fetchUserComments = async () => {
+      try {
+        const token = localStorage.getItem("token");
+        const res = await axios.get("http://localhost:5000/api/comments/user", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        setComments(res.data);
+      } catch (err) {
+        console.error(err);
+        setComments([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchUserComments();
   }, []);
 
+  // Group comments by book
+  const groupedComments = comments.reduce((acc, comment) => {
+    const bookId = comment.book._id;
+    if (!acc[bookId]) {
+      acc[bookId] = { book: comment.book, comments: [] };
+    }
+    acc[bookId].comments.push(comment);
+    return acc;
+  }, {});
+
+  if (loading) return <p style={{ textAlign: "center", color: "#94a3b8" }}>Loading your comments...</p>;
+
   return (
-    <div className="fade-in" style={{ maxWidth: "900px", margin: "40px auto" }}>
-      <h2>💬 All Comments</h2>
-      {comments.map((c) => (
-        <div key={c._id}>
-          <strong>{c.userId.username}</strong>: {c.text}
-        </div>
-      ))}
+    <div style={{ padding: "40px 20px", minHeight: "80vh" }}>
+      <h1 style={{ textAlign: "center", color: "#f8fafc", marginBottom: "40px" }}>
+        💬 My Comments
+      </h1>
+
+      {Object.keys(groupedComments).length === 0 ? (
+        <p style={{ textAlign: "center", color: "#94a3b8", fontSize: "18px" }}>
+          You haven't posted any comments yet.
+        </p>
+      ) : (
+        Object.values(groupedComments).map(({ book, comments }) => (
+          <div key={book._id} style={{ marginBottom: "60px" }}>
+            <h2 style={{ color: "#e5e7eb", marginBottom: "20px" }}>
+              Comments on <Link to={`/books/${book._id}`} style={{ color: "#2563eb", textDecoration: "none" }}>{book.title}</Link>
+            </h2>
+            {comments.map((comment) => (
+              <div key={comment._id} style={{ padding: "20px", backgroundColor: "#1e293b", borderRadius: "12px", marginBottom: "20px" }}>
+                <p style={{ color: "#94a3b8", fontSize: "14px", marginBottom: "10px" }}>
+                  {new Date(comment.createdAt).toLocaleDateString()}
+                </p>
+                <p style={{ color: "#e5e7eb", lineHeight: "1.6" }}>{comment.text}</p>
+              </div>
+            ))}
+          </div>
+        ))
+      )}
     </div>
   );
-}
+};
 
 export default AllComments;

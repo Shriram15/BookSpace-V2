@@ -83,6 +83,7 @@ function Navbar() {
             {[
               { label: "📖 To Read Shelf", path: "/to-read" },
               { label: "✅ Done Reading", path: "/done-reading" },
+              { label: "💡 Recommendations", path: "/recommendations" },
               { label: "💬 All Comments", path: "/comments" },
             ].map((item) => (
               <Link
