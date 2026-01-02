@@ -234,32 +234,40 @@ router.patch("/:id", auth, adminOnly, upload.single("cover"), async (req, res) =
 /* ---------- RATE A BOOK ---------- */
 router.post("/:id/rate", auth, async (req, res) => {
   try {
+    const { id } = req.params;
     const { rating } = req.body;
-    if (!rating || rating < 1 || rating > 5) {
-      return res.status(400).json({ error: "Rating must be 1-5" });
+
+    // Validation
+    if (!rating || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ error: "Rating must be an integer between 1 and 5" });
     }
 
-    const book = await Book.findById(req.params.id);
-    if (!book) return res.status(404).json({ error: "Book not found" });
+    // Find book
+    const book = await Book.findById(id);
+    if (!book) {
+      return res.status(404).json({ error: "Book not found" });
+    }
 
-    // Remove old rating from this user
+    // Remove existing rating from this user (makes it editable)
     book.ratings = book.ratings.filter(r => r.userId.toString() !== req.user.id);
 
-    // Add new rating
+    // Add/update rating
     book.ratings.push({ userId: req.user.id, rating });
 
     // Recalculate average
-    const sum = book.ratings.reduce((acc, r) => acc + r.rating, 0);
-    book.averageRating = sum / book.ratings.length;
+    const total = book.ratings.reduce((sum, r) => sum + r.rating, 0);
+    book.averageRating = total / book.ratings.length;
     book.ratingsCount = book.ratings.length;
 
     await book.save();
 
-    res.json({ message: "Rating updated", book });
+    // Populate for response
+    await book.populate([{ path: "ratings.userId", select: "email" }]);
+
+    res.json({ message: "Rating updated successfully", book });
   } catch (err) {
-    console.error(err);
+    console.error("Rating error:", err);
     res.status(500).json({ error: "Server error" });
   }
 });
-
 export default router;

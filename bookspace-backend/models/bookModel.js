@@ -9,11 +9,20 @@ const bookSchema = new mongoose.Schema({
   coverImage: String,
   averageRating: { type: Number, default: 0 },
   ratingsCount: { type: Number, default: 0 },
-  ratings: [{
-    user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-    rating: { type: Number, min: 1, max: 5 },
-  }],
+  ratings: [
+    {
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // ← Standardize to userId
+      rating: { type: Number, min: 1, max: 5 },
+    },
+  ],
   createdAt: { type: Date, default: Date.now },
+}, {
+  strictPopulate: false, // ← FIX: Allows populate even if path not exact
 });
 
-export default mongoose.model("Book", bookSchema);
+// Index for fast rating queries
+bookSchema.index({ ratings: 1 });
+
+const Book = mongoose.model("Book", bookSchema);
+
+export default Book;

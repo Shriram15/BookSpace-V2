@@ -10,10 +10,10 @@ const Recommendations = () => {
     const fetchRecommendations = async () => {
       try {
         const token = localStorage.getItem("token");
-        const { data } = await axios.get("http://localhost:5000/api/shelves/recommendations", {
+        const res = await axios.get("http://localhost:5000/api/shelves/recommendations", {
           headers: { Authorization: `Bearer ${token}` },
         });
-        setBooks(data.books || []);
+        setBooks(res.data.books || []);
       } catch (err) {
         console.error(err);
         setBooks([]);
@@ -25,13 +25,11 @@ const Recommendations = () => {
     fetchRecommendations();
   }, []);
 
-  if (loading) {
-    return <div style={{ textAlign: "center", padding: "40px", color: "#94a3b8" }}>Loading recommendations...</div>;
-  }
+  if (loading) return <p style={{ textAlign: "center", color: "#94a3b8" }}>Loading recommendations...</p>;
 
   return (
     <div style={{ padding: "40px 20px", minHeight: "80vh" }}>
-      <h1 style={{ textAlign: "center", color: "#f8fafc", marginBottom: "40px", fontSize: "32px" }}>
+      <h1 style={{ textAlign: "center", color: "#f8fafc", marginBottom: "20px" }}>
         📚 Recommendations for You
       </h1>
       <p style={{ textAlign: "center", color: "#94a3b8", marginBottom: "40px" }}>
@@ -39,8 +37,8 @@ const Recommendations = () => {
       </p>
 
       {books.length === 0 ? (
-        <p style={{ textAlign: "center", color: "#94a3b8", fontSize: "18px" }}>
-          No recommendations yet. Add some books to your shelves!
+        <p style={{ textAlign: "center", color: "#94a3b8" }}>
+          No recommendations yet. Add books to your shelves to get suggestions!
         </p>
       ) : (
         <div style={{

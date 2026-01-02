@@ -131,20 +131,18 @@ router.delete("/:bookId", auth, async (req, res) => {
 router.get("/recommendations", auth, async (req, res) => {
   try {
     const user = await User.findById(req.user.id).populate("shelves.book");
-
+    
     if (!user || user.shelves.length === 0) {
       return res.json({ books: [] });
     }
 
-    // Get unique genres from user's shelves
-    const userGenres = [...new Set(user.shelves.map(item => item.book.genre).filter(g => g))];
-
+    const userGenres = [...new Set(user.shelves.map(item => item.book?.genre).filter(g => g))];
+    
     if (userGenres.length === 0) {
       return res.json({ books: [] });
     }
 
-    // Find books with matching genres (limit 10, exclude user's own shelves)
-    const userShelfIds = user.shelves.map(item => item.book._id);
+    const userShelfIds = user.shelves.map(item => item.book?._id);
     const recommendations = await Book.find({
       genre: { $in: userGenres },
       _id: { $nin: userShelfIds },
@@ -158,5 +156,4 @@ router.get("/recommendations", auth, async (req, res) => {
     res.status(500).json({ error: "Server error" });
   }
 });
-
 export default router;

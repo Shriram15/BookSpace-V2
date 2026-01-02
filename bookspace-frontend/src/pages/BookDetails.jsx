@@ -51,7 +51,7 @@ const BookDetails = () => {
     setIsFullScreen(!isFullScreen);
   };
 
-  // Handle rating submission
+  // Handle rating (editable - updates if already rated)
   const handleRate = async (rating) => {
     const token = localStorage.getItem("token");
     if (!token) {
@@ -63,29 +63,24 @@ const BookDetails = () => {
     try {
       const res = await axios.post(
         `http://localhost:5000/api/books/${id}/rate`,
-        { rating }, // ← Must be { rating: number }
-        {
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        }
+        { rating },
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
       setUserRating(rating);
-      setRatingMessage("Thank you for your rating!");
+      setRatingMessage("Rating updated successfully!");
       setTimeout(() => setRatingMessage(""), 3000);
 
-      // Refresh book to update average rating
-      setBook(res.data.book || res.data);
+      // Refresh book data
+      setBook(res.data.book);
     } catch (err) {
       console.error("Rating error:", err.response?.data || err);
-      setRatingMessage("Failed to submit rating");
-      setTimeout(() => setRatingMessage(""), 3000);
+      setRatingMessage("Failed to submit rating: " + (err.response?.data?.error || "Unknown error"));
+      setTimeout(() => setRatingMessage(""), 5000);
     }
   };
 
-  // Handle comment submission
+  // Handle comment
   const handleComment = async () => {
     if (!newComment.trim()) return;
 
@@ -102,18 +97,40 @@ const BookDetails = () => {
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      // Refresh comments list immediately
+      // Refresh comments
       const commentsRes = await axios.get(`http://localhost:5000/api/comments/${id}`);
       setComments(commentsRes.data);
       setNewComment("");
     } catch (err) {
       console.error("Comment error:", err.response?.data || err);
-      alert("Failed to post comment");
+      alert("Failed to post comment: " + (err.response?.data?.error || "Server error"));
     }
   };
 
   const renderStars = (rating, interactive = false, currentUserRating = 0) => {
-    if (!rating || rating === 0) return <span style={{ color: "#64748b" }}>No ratings yet</span>;
+    if (!rating || rating === 0) {
+      return interactive ? (
+        <div style={{ display: "flex", gap: "6px" }}>
+          {[...Array(5)].map((_, i) => (
+            <button
+              key={i}
+              onClick={() => handleRate(i + 1)}
+              style={{
+                background: "none",
+                border: "none",
+                fontSize: "28px",
+                cursor: "pointer",
+                color: "#475569",
+              }}
+            >
+              ★
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span style={{ color: "#64748b" }}>No ratings yet</span>
+      );
+    }
 
     const full = Math.floor(rating);
     const hasHalf = rating % 1 >= 0.5;
@@ -121,51 +138,16 @@ const BookDetails = () => {
 
     return (
       <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-        {[...Array(5)].map((_, i) => {
-          const starValue = i + 1;
-          let fillColor = "#475569"; // empty
-
-          if (interactive) {
-            if (starValue <= currentUserRating) fillColor = "#fbbf24";
-            else if (starValue <= Math.round(rating)) fillColor = "#fbbf24";
-          } else {
-            if (starValue <= full) fillColor = "#fbbf24";
-            else if (hasHalf && starValue === full + 1) fillColor = "#fbbf24";
-          }
-
-          return interactive ? (
-            <button
-              key={i}
-              onClick={() => handleRate(starValue)}
-              style={{
-                background: "none",
-                border: "none",
-                fontSize: "28px",
-                cursor: "pointer",
-                color: fillColor,
-              }}
-              onMouseEnter={(e) => {
-                if (starValue <= currentUserRating) return;
-                e.target.style.color = "#fbbf24";
-              }}
-              onMouseLeave={(e) => {
-                if (starValue <= currentUserRating) return;
-                e.target.style.color = "#475569";
-              }}
-            >
-              ★
-            </button>
-          ) : (
-            <span key={i} style={{ color: fillColor, fontSize: "22px" }}>
-              ★
-            </span>
-          );
-        })}
-        {!interactive && (
-          <span style={{ marginLeft: "10px", color: "#e5e7eb", fontSize: "16px" }}>
-            {rating.toFixed(1)} ({book?.ratingsCount || 0} ratings)
-          </span>
-        )}
+        {[...Array(full)].map((_, i) => (
+          <span key={`full-${i}`} style={{ color: "#fbbf24", fontSize: "22px" }}>★</span>
+        ))}
+        {hasHalf && <span style={{ color: "#fbbf24", fontSize: "22px" }}>☆</span>}
+        {[...Array(empty)].map((_, i) => (
+          <span key={`empty-${i}`} style={{ color: "#475569", fontSize: "22px" }}>☆</span>
+        ))}
+        <span style={{ marginLeft: "10px", color: "#e5e7eb", fontSize: "16px" }}>
+          {rating.toFixed(1)} ({book?.ratingsCount || 0} ratings)
+        </span>
       </div>
     );
   };
@@ -315,7 +297,7 @@ const BookDetails = () => {
           )}
         </div>
 
-        {/* Right: PDF Viewer + Comments */}
+        {/* Right: PDF Viewer */}
         <div style={{ display: "flex", flexDirection: "column", gap: "40px" }}>
           {/* PDF Viewer */}
           <div
@@ -368,7 +350,9 @@ const BookDetails = () => {
 
           {/* Comments Section */}
           <div style={{ backgroundColor: "#0f172a", borderRadius: "20px", padding: "30px", boxShadow: "0 20px 40px rgba(0,0,0,0.6)" }}>
-            <h2 style={{ color: "#f8fafc", marginBottom: "30px" }}>Comments ({comments.length})</h2>
+            <h2 style={{ color: "#f8fafc", marginBottom: "30px" }}>
+              Comments ({comments.length})
+            </h2>
 
             {/* Add Comment */}
             {localStorage.getItem("token") ? (
@@ -428,7 +412,7 @@ const BookDetails = () => {
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
                       <p style={{ color: "#e5e7eb", fontWeight: "600" }}>
-                        {comment.user?.email || "Anonymous"}
+                        {comment.userId?.email || "Anonymous"} {/* ← FIX: Use userId.email */}
                       </p>
                       <p style={{ color: "#94a3b8", fontSize: "14px" }}>
                         {new Date(comment.createdAt).toLocaleDateString()}
