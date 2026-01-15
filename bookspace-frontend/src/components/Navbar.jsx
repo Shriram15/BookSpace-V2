@@ -1,6 +1,6 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import axios from "axios";
 
 function Navbar() {
   const token = localStorage.getItem("token");
@@ -9,25 +9,42 @@ function Navbar() {
 
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Extract search query from URL on page load (e.g., ?q=harry)
+  /* Sync search from URL */
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const q = params.get("q");
-    if (q) setSearchQuery(q);
+    setSearchQuery(params.get("q") || "");
   }, [location.search]);
 
-  const handleSearch = (e) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/?q=${encodeURIComponent(searchQuery.trim())}`);
-    } else {
-      navigate("/");
+  /* Fetch suggestions */
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
     }
-  };
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await axios.get(
+          `http://localhost:5000/api/books?search=${encodeURIComponent(
+            searchQuery
+          )}&limit=5`
+        );
+        setSuggestions(res.data.books || res.data);
+        setShowSuggestions(true);
+      } catch (err) {
+        console.error(err);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const handleLogout = () => {
     localStorage.removeItem("token");
@@ -54,12 +71,11 @@ function Navbar() {
             fontSize: "22px",
             width: "85px",
             height: "45px",
-            border: "0.5px solid #ffffffff",
-            backgroundColor: open ? "#0e192bff" : "transparent",
-            color: "#ffffffff",
-            cursor: "pointer",
-            transition: "background-color 0.2s ease",
+            border: "0.5px solid #fff",
+            backgroundColor: open ? "#0e192b" : "transparent",
+            color: "#fff",
             borderRadius: "8px",
+            cursor: "pointer",
           }}
         >
           Menu
@@ -70,13 +86,12 @@ function Navbar() {
             style={{
               position: "absolute",
               top: "60px",
-              left: "0",
-              backgroundColor: "#111624ff",
+              left: 0,
+              backgroundColor: "#111624",
               border: "2px solid #1e293b",
               borderRadius: "12px",
-              padding: "10px",
               width: "220px",
-              boxShadow: "10px 10px 30px rgba(0, 0, 0, 0.4)",
+              padding: "10px",
               zIndex: 1000,
             }}
           >
@@ -92,14 +107,10 @@ function Navbar() {
                 onClick={() => setOpen(false)}
                 style={{
                   display: "block",
-                  padding: "12px 16px",
-                  borderRadius: "8px",
+                  padding: "10px 14px",
                   color: "#e5e7eb",
-                  fontSize: "15px",
-                  transition: "background-color 0.2s ease",
+                  borderRadius: "8px",
                 }}
-                onMouseEnter={(e) => (e.target.style.backgroundColor = "#1e293b")}
-                onMouseLeave={(e) => (e.target.style.backgroundColor = "transparent")}
               >
                 {item.label}
               </Link>
@@ -108,16 +119,14 @@ function Navbar() {
         )}
       </div>
 
-      {/* CENTER: LOGO + SEARCH BAR */}
+      {/* CENTER: LOGO + SEARCH */}
       <div style={{ textAlign: "center" }}>
         <Link
           to="/"
           style={{
             fontSize: "26px",
-            fontWeight: "700",
-            letterSpacing: "0.5px",
+            fontWeight: 700,
             color: "#f8fafc",
-            textShadow: "0 0 12px rgba(147, 197, 253, 0.25)",
             display: "block",
             marginBottom: "10px",
           }}
@@ -125,114 +134,103 @@ function Navbar() {
           BookSpace
         </Link>
 
-        {/* Search Bar */}
-        <form onSubmit={handleSearch} style={{ maxWidth: "500px", margin: "0 auto" }}>
-          <div style={{ position: "relative" }}>
-            <input
-              type="text"
-              placeholder="Search books by title or author..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "10px 40px 10px 16px",
-                borderRadius: "999px",
-                border: "1px solid #334155",
-                backgroundColor: "#0f172a",
-                color: "#e5e7eb",
-                fontSize: "15px",
-                outline: "none",
-              }}
-            />
-            <button
-              type="submit"
+        {/* SEARCH CONTAINER */}
+        <div
+          style={{
+            maxWidth: "500px",
+            margin: "0 auto",
+            position: "relative",
+          }}
+        >
+          <input
+            type="text"
+            value={searchQuery}
+            placeholder="Search books..."
+            onChange={(e) => {
+              const value = e.target.value;
+              setSearchQuery(value);
+
+              const params = new URLSearchParams(location.search);
+              if (value.trim()) {
+                params.set("q", value.trim());
+                params.set("preview", "1");
+              } else {
+                params.delete("q");
+                params.delete("preview");
+              }
+              navigate(`/?${params.toString()}`, { replace: true });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+
+                const params = new URLSearchParams(location.search);
+                params.delete("preview"); // 🔥 THIS IS THE COMMIT
+
+                navigate(`/?${params.toString()}`);
+                setShowSuggestions(false);
+              }
+            }}
+
+            style={{
+              width: "100%",
+              padding: "10px 16px",
+              borderRadius: "999px",
+              border: "1px solid #334155",
+              backgroundColor: "#0f172a",
+              color: "#e5e7eb",
+            }}
+          />
+
+          {/* DROPDOWN */}
+          {showSuggestions && suggestions.length > 0 && (
+            <div
               style={{
                 position: "absolute",
-                right: "6px",
-                top: "50%",
-                transform: "translateY(-50%)",
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                fontSize: "18px",
-                color: "#94a3b8",
+                top: "110%",
+                left: 0,
+                right: 0,
+                backgroundColor: "#020617",
+                border: "1px solid #1e293b",
+                borderRadius: "12px",
+                zIndex: 1000,
               }}
             >
-              🔍
-            </button>
-          </div>
-        </form>
+              {suggestions.map((book) => (
+                <div
+                  key={book._id}
+                  onClick={() => {
+                    navigate(`/books/${book._id}`);
+                    setShowSuggestions(false);
+                  }}
+                  style={{
+                    padding: "10px 14px",
+                    cursor: "pointer",
+                    borderBottom: "1px solid #1e293b",
+                  }}
+                >
+                  {book.title}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* RIGHT: AUTH + ADMIN LINKS */}
-      <div style={{ textAlign: "right", display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+      {/* RIGHT: AUTH */}
+      <div style={{ textAlign: "right" }}>
         {!token ? (
-          <>
-            <Link
-              to="/login"
-              style={{
-                padding: "6px 14px",
-                borderRadius: "999px",
-                border: "1px solid #334155",
-                color: "#e5e7eb",
-                transition: "all 0.2s ease",
-              }}
-              onMouseEnter={(e) => (e.target.style.backgroundColor = "#1e293b")}
-              onMouseLeave={(e) => (e.target.style.backgroundColor = "transparent")}
-            >
-              Login
-            </Link>
-
-            <Link
-              to="/register"
-              style={{
-                padding: "6px 14px",
-                borderRadius: "999px",
-                backgroundColor: "#2563eb",
-                color: "#f8fafc",
-                fontWeight: "500",
-                transition: "all 0.2s ease",
-              }}
-              onMouseEnter={(e) => (e.target.style.backgroundColor = "#1d4ed8")}
-              onMouseLeave={(e) => (e.target.style.backgroundColor = "#2563eb")}
-            >
-              Register
-            </Link>
-          </>
+          <Link to="/login" style={{ color: "#e5e7eb" }}>
+            Login
+          </Link>
         ) : (
           <>
             {isAdmin && (
-              <Link
-                to="/admin/manage"
-                style={{
-                  padding: "6px 14px",
-                  borderRadius: "999px",
-                  border: "1px solid #334155",
-                  color: "#e5e7eb",
-                  transition: "all 0.2s ease",
-                }}
-                onMouseEnter={(e) => (e.target.style.backgroundColor = "#1e293b")}
-                onMouseLeave={(e) => (e.target.style.backgroundColor = "transparent")}
-              >
-                Manage Books
+              <Link to="/admin/manage" style={{ marginRight: "12px" }}>
+                Manage
               </Link>
             )}
-            <button
-              onClick={handleLogout}
-              style={{
-                padding: "6px 14px",
-                borderRadius: "999px",
-                border: "1px solid #dc2626",
-                backgroundColor: "transparent",
-                color: "#ef4444",
-                cursor: "pointer",
-                transition: "all 0.2s ease",
-              }}
-              onMouseEnter={(e) => (e.target.style.backgroundColor = "#7f1d1d")}
-              onMouseLeave={(e) => (e.target.style.backgroundColor = "transparent")}
-            >
-              Logout
-            </button>
+            <button onClick={handleLogout}>Logout</button>
           </>
         )}
       </div>

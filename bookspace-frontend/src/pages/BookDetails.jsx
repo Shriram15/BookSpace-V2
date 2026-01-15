@@ -1,436 +1,248 @@
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import axios from "axios";
+import BookList from "../components/BookList";
 
 const BookDetails = () => {
   const { id } = useParams();
-  const [book, setBook] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [isFullScreen, setIsFullScreen] = useState(false);
+  const token = localStorage.getItem("token");
 
-  // Comments state
+  const [book, setBook] = useState(null);
+  const [similarBooks, setSimilarBooks] = useState([]);
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState("");
 
-  // Rating state
-  const [userRating, setUserRating] = useState(0);
-  const [ratingMessage, setRatingMessage] = useState("");
+  const [bookmarks, setBookmarks] = useState([]);
+  const [bookmarkInput, setBookmarkInput] = useState("");
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0); // ✅ FIX
+  const [iframeKey, setIframeKey] = useState(Date.now());
+  const [loading, setLoading] = useState(true);
+
+
+  /* ---------- FETCH BOOK + COMMENTS + SHELF ---------- */
   useEffect(() => {
-    const fetchBook = async () => {
+    const fetchAll = async () => {
       try {
-        const res = await axios.get(`http://localhost:5000/api/books/${id}`);
-        setBook(res.data);
+        const [bookRes, commentsRes] = await Promise.all([
+          axios.get(`http://localhost:5000/api/books/${id}`),
+          axios.get(`http://localhost:5000/api/comments/${id}`)
+        ]);
+
+        setBook(bookRes.data);
+        setComments(commentsRes.data || []);
+
+        if (bookRes.data.genre) {
+          const simRes = await axios.get(
+            `http://localhost:5000/api/books?genre=${bookRes.data.genre}&limit=6`
+          );
+          setSimilarBooks(
+            (simRes.data.books || simRes.data).filter(b => b._id !== id)
+          );
+        }
+
+        if (token) {
+          const shelfRes = await axios.get(
+            `http://localhost:5000/api/shelves`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+
+          const shelfItem =
+            shelfRes.data["to-read"]?.find(b => b._id === id) ||
+            shelfRes.data["done"]?.find(b => b._id === id);
+
+          if (shelfItem) {
+            setBookmarks(shelfItem.bookmarks || []);
+            setCurrentPage(shelfItem.lastPage || 1);
+            setTotalPages(shelfItem.totalPages || 0);
+          }
+        }
       } catch (err) {
-        console.error("Error fetching book:", err);
+        console.error(err);
       } finally {
         setLoading(false);
       }
     };
 
-    const fetchComments = async () => {
-      try {
-        const res = await axios.get(`http://localhost:5000/api/comments/${id}`);
-        setComments(res.data);
-      } catch (err) {
-        console.error("Error fetching comments:", err);
-      }
+    fetchAll();
+  }, [id, token]);
+
+  /* ---------- RECEIVE PAGE INFO FROM PDF VIEWER ---------- */
+  useEffect(() => {
+    const handler = async (event) => {
+      if (event.data?.type !== "PDF_PAGE_CHANGE") return;
+
+      const { page, total } = event.data;
+
+      setCurrentPage(page);
+      setTotalPages(total);
+
+      if (!token) return;
+
+      await axios.patch(
+        `http://localhost:5000/api/shelves/${id}/page`,
+        { page, totalPages: total },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
     };
 
-    fetchBook();
-    fetchComments();
-  }, [id]);
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, [id, token]);
 
-  const toggleFullScreen = () => {
-    const container = document.querySelector(".pdf-viewer-container");
-    if (!document.fullscreenElement) {
-      container.requestFullscreen?.();
-    } else {
-      document.exitFullscreen?.();
-    }
-    setIsFullScreen(!isFullScreen);
-  };
-
-  // Handle rating (editable - updates if already rated)
-  const handleRate = async (rating) => {
-    const token = localStorage.getItem("token");
-    if (!token) {
-      setRatingMessage("Please log in to rate");
-      setTimeout(() => setRatingMessage(""), 3000);
-      return;
-    }
+  /* ---------- BOOKMARKS ---------- */
+  const addBookmark = async () => {
+    const page = Number(bookmarkInput);
+    if (!page || page < 1) return alert("Enter valid page");
 
     try {
-      const res = await axios.post(
-        `http://localhost:5000/api/books/${id}/rate`,
-        { rating },
+      // Add bookmark
+      await axios.post(
+        `http://localhost:5000/api/shelves/${id}/bookmark`,
+        { page },
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      setUserRating(rating);
-      setRatingMessage("Rating updated successfully!");
-      setTimeout(() => setRatingMessage(""), 3000);
+      // 🔥 UPDATE LAST PAGE (THIS WAS MISSING)
+      await axios.patch(
+        `http://localhost:5000/api/shelves/${id}/page`,
+        { page },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
 
-      // Refresh book data
-      setBook(res.data.book);
+      // Update UI state
+      setBookmarks(prev =>
+        prev.some(b => b.page === page) ? prev : [...prev, { page }]
+      );
+
+      setCurrentPage(page);      // 🔥 update progress source
+      setIframeKey(Date.now());  // reload viewer
+      setBookmarkInput("");
+
     } catch (err) {
-      console.error("Rating error:", err.response?.data || err);
-      setRatingMessage("Failed to submit rating: " + (err.response?.data?.error || "Unknown error"));
-      setTimeout(() => setRatingMessage(""), 5000);
+      console.error(err.response?.data || err);
+      alert("Failed to add bookmark");
     }
   };
 
-  // Handle comment
+
+
+  const removeBookmark = async (page) => {
+    await axios.delete(
+      `http://localhost:5000/api/shelves/${id}/bookmark/${page}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    setBookmarks(prev => prev.filter(b => b.page !== page));
+  };
+
+  /* ---------- COMMENTS ---------- */
   const handleComment = async () => {
     if (!newComment.trim()) return;
+    if (!token) return alert("Login required");
 
-    const token = localStorage.getItem("token");
-    if (!token) {
-      alert("Please log in to comment");
-      return;
-    }
+    await axios.post(
+      `http://localhost:5000/api/comments/${id}`,
+      { text: newComment },
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
 
-    try {
-      const res = await axios.post(
-        `http://localhost:5000/api/comments/${id}`,
-        { text: newComment.trim() },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      // Refresh comments
-      const commentsRes = await axios.get(`http://localhost:5000/api/comments/${id}`);
-      setComments(commentsRes.data);
-      setNewComment("");
-    } catch (err) {
-      console.error("Comment error:", err.response?.data || err);
-      alert("Failed to post comment: " + (err.response?.data?.error || "Server error"));
-    }
+    const res = await axios.get(`http://localhost:5000/api/comments/${id}`);
+    setComments(res.data);
+    setNewComment("");
   };
 
-  const renderStars = (rating, interactive = false, currentUserRating = 0) => {
-    if (!rating || rating === 0) {
-      return interactive ? (
-        <div style={{ display: "flex", gap: "6px" }}>
-          {[...Array(5)].map((_, i) => (
-            <button
-              key={i}
-              onClick={() => handleRate(i + 1)}
-              style={{
-                background: "none",
-                border: "none",
-                fontSize: "28px",
-                cursor: "pointer",
-                color: "#475569",
-              }}
-            >
-              ★
-            </button>
-          ))}
-        </div>
-      ) : (
-        <span style={{ color: "#64748b" }}>No ratings yet</span>
-      );
-    }
+  if (loading) return <div style={{ padding: "80px" }}>Loading…</div>;
+  if (!book) return <div style={{ padding: "80px" }}>Book not found</div>;
 
-    const full = Math.floor(rating);
-    const hasHalf = rating % 1 >= 0.5;
-    const empty = 5 - full - (hasHalf ? 1 : 0);
+  const progress =
+    totalPages > 0
+      ? Math.round((currentPage / totalPages) * 100)
+      : 0;
 
-    return (
-      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-        {[...Array(full)].map((_, i) => (
-          <span key={`full-${i}`} style={{ color: "#fbbf24", fontSize: "22px" }}>★</span>
-        ))}
-        {hasHalf && <span style={{ color: "#fbbf24", fontSize: "22px" }}>☆</span>}
-        {[...Array(empty)].map((_, i) => (
-          <span key={`empty-${i}`} style={{ color: "#475569", fontSize: "22px" }}>☆</span>
-        ))}
-        <span style={{ marginLeft: "10px", color: "#e5e7eb", fontSize: "16px" }}>
-          {rating.toFixed(1)} ({book?.ratingsCount || 0} ratings)
-        </span>
-      </div>
-    );
-  };
-
-  const genreColors = {
-    Fiction: "#3b82f6",
-    Fantasy: "#8b5cf6",
-    "Sci-Fi": "#10b981",
-    Mystery: "#f59e0b",
-    Romance: "#ec4899",
-    Thriller: "#ef4444",
-    Horror: "#1e293b",
-    Biography: "#06b6d4",
-    "Self-Help": "#84cc16",
-    History: "#a16207",
-    Poetry: "#d946ef",
-    "Young Adult": "#f97316",
-    Children: "#22c55e",
-    Other: "#64748b",
-  };
-
-  const tagColor = book?.genre ? genreColors[book.genre] || "#64748b" : "#64748b";
-
-  if (loading) {
-    return (
-      <div style={{ minHeight: "80vh", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "20px" }}>
-        Loading book details...
-      </div>
-    );
-  }
-
-  if (!book) {
-    return (
-      <div style={{ minHeight: "80vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#f87171" }}>
-        <h2 style={{ fontSize: "42px" }}>Oops! Book Not Found</h2>
-        <Link to="/" style={{ marginTop: "20px", padding: "16px 36px", backgroundColor: "#2563eb", color: "#f8fafc", borderRadius: "16px", textDecoration: "none" }}>
-          ← Back to Home
-        </Link>
-      </div>
-    );
-  }
-
-  const pdfUrl = `http://localhost:5000${book.pdfUrl}`;
+  const viewerUrl = `http://localhost:5000/pdfjs/web/viewer.html?file=${encodeURIComponent(
+    `http://localhost:5000${book.pdfUrl}`
+  )}#page=${currentPage}`;
 
   return (
-    <div style={{ padding: "40px 20px", maxWidth: "1600px", margin: "0 auto" }}>
-      <Link
-        to="/"
-        style={{
-          color: "#94a3b8",
-          fontSize: "16px",
-          marginBottom: "30px",
-          display: "inline-block",
-          textDecoration: "none",
-        }}
-      >
-        ← Back to Home
-      </Link>
+    <div style={{ padding: "40px", maxWidth: "1600px", margin: "20px" }}>
+      <Link to="/">← Back</Link>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 3fr", gap: "60px", marginTop: "20px" }}>
-        {/* Left: Book Info */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 3fr", gap: "40px" }}>
+        {/* LEFT */}
         <div>
-          {book.coverImage ? (
-            <img
-              src={`http://localhost:5000${book.coverImage}`}
-              alt={book.title}
-              style={{
-                width: "100%",
-                maxWidth: "420px",
-                borderRadius: "20px",
-                boxShadow: "0 25px 50px rgba(0, 0, 0, 0.7)",
-                marginBottom: "40px",
-              }}
-            />
-          ) : (
-            <div
-              style={{
-                width: "100%",
-                maxWidth: "420px",
-                height: "620px",
-                backgroundColor: "#1e293b",
-                borderRadius: "20px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#64748b",
-                fontSize: "26px",
-                marginBottom: "40px",
-              }}
-            >
-              No cover available
-            </div>
-          )}
+          <h1>{book.title}</h1>
+          <p>by {book.author}</p>
+          <p>{book.description}</p>
 
-          <h1 style={{ fontSize: "48px", color: "#f8fafc", margin: "0 0 16px" }}>
-            {book.title}
-          </h1>
+          <h3>Reading Progress</h3>
+          <p><strong>{progress}% completed</strong></p>
 
-          <p style={{ fontSize: "26px", color: "#94a3b8", marginBottom: "24px" }}>
-            by {book.author}
-          </p>
+          <h3>Bookmarks</h3>
+          <input
+            type="number"
+            placeholder="Page number"
+            value={bookmarkInput}
+            onChange={e => setBookmarkInput(e.target.value)}
+          />
+          <button onClick={addBookmark}>Add Bookmark</button>
 
-          {book.genre && (
-            <div
-              style={{
-                display: "inline-block",
-                padding: "12px 28px",
-                backgroundColor: tagColor + "33",
-                color: tagColor,
-                border: `2px solid ${tagColor}`,
-                borderRadius: "999px",
-                fontSize: "18px",
-                fontWeight: "600",
-                marginBottom: "40px",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-              }}
-            >
-              {book.genre}
-            </div>
-          )}
-
-          {/* Average Rating */}
-          <div style={{ marginBottom: "40px" }}>
-            <h3 style={{ color: "#f8fafc", marginBottom: "12px" }}>Average Rating</h3>
-            {renderStars(book.averageRating)}
-          </div>
-
-          {/* User Rating */}
-          <div style={{ marginBottom: "40px" }}>
-            <h3 style={{ color: "#f8fafc", marginBottom: "12px" }}>Your Rating</h3>
-            {renderStars(book.averageRating, true, userRating)}
-            {ratingMessage && (
-              <p style={{ marginTop: "10px", color: ratingMessage.includes("Thank") ? "#86efac" : "#f87171" }}>
-                {ratingMessage}
-              </p>
-            )}
-          </div>
-
-          {book.description ? (
-            <p style={{ fontSize: "18px", lineHeight: "1.8", color: "#e5e7eb" }}>
-              {book.description}
-            </p>
-          ) : (
-            <p style={{ color: "#64748b", fontStyle: "italic" }}>
-              No description available.
-            </p>
-          )}
-        </div>
-
-        {/* Right: PDF Viewer */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "40px" }}>
-          {/* PDF Viewer */}
-          <div
-            className="pdf-viewer-container"
-            style={{
-              backgroundColor: "#0f172a",
-              borderRadius: "20px",
-              padding: "30px",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.6)",
-              height: "95vh",
-              display: "flex",
-              flexDirection: "column",
-              position: "relative",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-              <h2 style={{ color: "#f8fafc", margin: 0 }}>
-                Reading: {book.title}
-              </h2>
+          {bookmarks.map(b => (
+            <div key={b.page}>
               <button
-                onClick={toggleFullScreen}
-                style={{
-                  padding: "10px 20px",
-                  backgroundColor: "#2563eb",
-                  color: "#f8fafc",
-                  border: "none",
-                  borderRadius: "12px",
-                  fontSize: "16px",
-                  fontWeight: "600",
-                  cursor: "pointer",
+                onClick={() => {
+                  setCurrentPage(b.page);
+                  setIframeKey(Date.now());
                 }}
               >
-                {isFullScreen ? "Exit Fullscreen" : "Fullscreen"}
+                📍 Page {b.page}
               </button>
+              <button onClick={() => removeBookmark(b.page)}>❌</button>
             </div>
+          ))}
+        </div>
 
-            <iframe
-              src={pdfUrl}
-              title="PDF Reader"
-              style={{
-                flex: 1,
-                width: "100%",
-                border: "none",
-                borderRadius: "12px",
-                backgroundColor: "#1e293b",
-              }}
-              allowFullScreen
-            />
-          </div>
-
-          {/* Comments Section */}
-          <div style={{ backgroundColor: "#0f172a", borderRadius: "20px", padding: "30px", boxShadow: "0 20px 40px rgba(0,0,0,0.6)" }}>
-            <h2 style={{ color: "#f8fafc", marginBottom: "30px" }}>
-              Comments ({comments.length})
-            </h2>
-
-            {/* Add Comment */}
-            {localStorage.getItem("token") ? (
-              <div style={{ marginBottom: "40px" }}>
-                <textarea
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  placeholder="Share your thoughts about this book..."
-                  style={{
-                    width: "100%",
-                    height: "120px",
-                    padding: "16px",
-                    borderRadius: "12px",
-                    border: "1px solid #334155",
-                    backgroundColor: "#1e293b",
-                    color: "#e5e7eb",
-                    fontSize: "16px",
-                    resize: "vertical",
-                    marginBottom: "16px",
-                  }}
-                />
-                <button
-                  onClick={handleComment}
-                  disabled={!newComment.trim()}
-                  style={{
-                    padding: "12px 28px",
-                    backgroundColor: newComment.trim() ? "#2563eb" : "#334155",
-                    color: "#f8fafc",
-                    border: "none",
-                    borderRadius: "12px",
-                    fontSize: "16px",
-                    fontWeight: "600",
-                    cursor: newComment.trim() ? "pointer" : "not-allowed",
-                  }}
-                >
-                  Post Comment
-                </button>
-              </div>
-            ) : (
-              <p style={{ color: "#94a3b8", fontStyle: "italic", marginBottom: "30px" }}>
-                Please log in to leave a comment.
-              </p>
-            )}
-
-            {/* Comments List */}
-            {comments.length === 0 ? (
-              <p style={{ color: "#94a3b8" }}>No comments yet. Be the first to share your thoughts!</p>
-            ) : (
-              <div>
-                {comments.map((comment) => (
-                  <div
-                    key={comment._id}
-                    style={{
-                      padding: "20px 0",
-                      borderBottom: "1px solid #334155",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
-                      <p style={{ color: "#e5e7eb", fontWeight: "600" }}>
-                        {comment.userId?.email || "Anonymous"} {/* ← FIX: Use userId.email */}
-                      </p>
-                      <p style={{ color: "#94a3b8", fontSize: "14px" }}>
-                        {new Date(comment.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <p style={{ color: "#e5e7eb", lineHeight: "1.6" }}>{comment.text}</p>
-                    {comment.rating && (
-                      <div style={{ marginTop: "10px" }}>
-                        Rating: {renderStars(comment.rating)}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+        {/* PDF */}
+        <div style={{ height: "80vh" }}>
+          <iframe
+            key={iframeKey}
+            src={viewerUrl}
+            title="PDF Reader"
+            style={{ width: "100%", height: "100%", border: "none" }}
+          />
         </div>
       </div>
+
+      {/* COMMENTS BELOW PDF */}
+      <div style={{ marginTop: "50px" }}>
+        <h2>Comments</h2>
+
+        <textarea
+          value={newComment}
+          onChange={e => setNewComment(e.target.value)}
+          placeholder="Write a comment…"
+          style={{ width: "100%", minHeight: "100px" }}
+        />
+        <button onClick={handleComment}>Post</button>
+
+        {comments.map(c => (
+          <div key={c._id} style={{ marginTop: "20px" }}>
+            <strong>{c.userId?.username || "User"}</strong>
+            <p>{c.text}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* SIMILAR BOOKS */}
+      {similarBooks.length > 0 && (
+        <>
+          <h2 style={{ marginTop: "60px" }}>Similar Books</h2>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,220px)", gap: "20px" }}>
+            {similarBooks.map(b => <BookList key={b._id} book={b} />)}
+          </div>
+        </>
+      )}
     </div>
   );
 };

@@ -22,51 +22,48 @@ const __dirname = path.dirname(__filename);
 app.use(cors());
 app.use(express.json());
 
-// Serve uploaded files with CORS headers for PDF.js in-app reader
+/* ---------------- SERVE UPLOADS ---------------- */
 app.use("/uploads", (req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", "*"); // Or restrict to "http://localhost:3000" for production
+  res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-  // Do NOT set Content-Type here — let Express auto-detect based on file extension
   next();
 }, express.static(path.join(__dirname, "uploads")));
 
-// Health check route
+app.use(
+  "/pdfjs",
+  express.static(path.join(__dirname, "public"))
+);
+
+
+/* ---------------- SERVE PDF.JS VIEWER ---------------- */
+app.use(
+  "/pdfjs",
+  express.static(path.join(__dirname, "public"))
+);
+
+// Health check
 app.get("/", (req, res) => {
   res.json({ message: "BookSpace API is running!" });
 });
 
-// Connect to MongoDB
+// Connect DB
 const connectDB = async () => {
-  try {
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("✅ Connected to MongoDB");
-  } catch (err) {
-    console.error("❌ MongoDB connection error:", err.message);
-    process.exit(1);
-  }
+  await mongoose.connect(process.env.MONGO_URI);
+  console.log("✅ MongoDB connected");
 };
 
-// Start server
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
   await connectDB();
 
-  // Mount routes only after DB connection
   app.use("/api/users", userRoutes);
   app.use("/api/books", bookRoutes);
   app.use("/api/comments", commentRoutes);
   app.use("/api/shelves", shelfRoutes);
 
-  // 404 handler
-  app.use((req, res, next) => {
+  app.use((req, res) => {
     res.status(404).json({ error: "Route not found" });
-  });
-
-  // Global error handler
-  app.use((err, req, res, next) => {
-    console.error("Error:", err);
-    res.status(500).json({ error: "Internal server error" });
   });
 
   app.listen(PORT, () => {
